@@ -11,8 +11,9 @@
 <header class="top">
   <h1 id="title">Reports</h1>
   <div class="who">
-    <button id="refreshBtn" class="secondary hidden" type="button">Refresh</button>
-    <button id="logoutBtn" class="secondary hidden" type="button">Log out</button>
+    <button id="printBtn" class="secondary hidden no-print" type="button">Print / Save as PDF</button>
+    <button id="refreshBtn" class="secondary hidden no-print" type="button">Refresh</button>
+    <button id="logoutBtn" class="secondary hidden no-print" type="button">Log out</button>
   </div>
 </header>
 
@@ -29,309 +30,42 @@
 </main>
 
 <main id="appView" class="hidden">
-  <div class="card filters">
-    <div><label for="fFrom">From</label><input id="fFrom" type="date"></div>
-    <div><label for="fTo">To</label><input id="fTo" type="date"></div>
-    <div><label for="fProject">Project</label><select id="fProject"></select></div>
-    <div><label for="fPerson">Person</label><select id="fPerson"></select></div>
-    <div><label for="fType">Type of expense</label><select id="fType"></select></div>
-    <div><button id="clearBtn" class="secondary" type="button">Clear filters</button></div>
-  </div>
+  <nav class="tabs no-print" role="tablist">
+    <button type="button" role="tab" data-view="home" aria-selected="true">Home</button>
+    <button type="button" role="tab" data-view="person" aria-selected="false">Person report</button>
+    <button type="button" role="tab" data-view="project" aria-selected="false">Project report</button>
+    <button type="button" role="tab" data-view="period" aria-selected="false">Period report</button>
+  </nav>
+
+  <!-- Report controls (hidden on Home) -->
+  <section class="card controls no-print hidden" id="controls">
+    <div class="filters">
+      <div>
+        <label for="preset">Dates</label>
+        <select id="preset">
+          <option value="thisMonth">This month</option>
+          <option value="lastMonth">Last month</option>
+          <option value="thisQuarter">This quarter</option>
+          <option value="thisFY" selected>This financial year</option>
+          <option value="lastFY">Last financial year</option>
+          <option value="all">All dates</option>
+          <option value="custom">Custom…</option>
+        </select>
+      </div>
+      <div><label for="fFrom">From</label><input id="fFrom" type="date"></div>
+      <div><label for="fTo">To</label><input id="fTo" type="date"></div>
+      <div id="pickerWrap"></div>
+    </div>
+    <div class="sections" id="sectionBoxes"></div>
+  </section>
+
   <p class="hint" id="updated"></p>
-
-  <div class="tiles">
-    <div class="tile"><div class="label">Credit given (in period)</div><div class="value" id="tCredit">-</div></div>
-    <div class="tile"><div class="label">Expenses (in period)</div><div class="value" id="tSpent">-</div></div>
-    <div class="tile"><div class="label">Money left with people (up to To date)</div><div class="value" id="tBalance">-</div></div>
-    <div class="tile"><div class="label">Entries (in period)</div><div class="value" id="tCount">-</div></div>
-  </div>
-
-  <section class="card banner hidden" id="checkBanner">
-    <strong id="checkCount"></strong> entries look wrong and may need fixing in the Google Sheet.
-    <a href="#checks">See the list</a>.
-  </section>
-
-  <section class="card">
-    <h2>Who has how much money left</h2>
-    <p class="hint">Credit received minus expenses, for all entries up to the To date (From date and project are ignored here).</p>
-    <div class="table-wrap" id="balances"></div>
-  </section>
-
-  <div class="grid-2">
-    <section class="card"><h2>Expense by project</h2><div class="bars" id="byProject"></div></section>
-    <section class="card"><h2>Expense by type</h2><div class="bars" id="byType"></div></section>
-  </div>
-
-  <section class="card"><h2>Expense by month</h2><div class="bars" id="byMonth"></div></section>
-
-  <section class="card">
-    <h2>Project-wise expense report</h2>
-    <div class="table-wrap" id="projectMatrix"></div>
-  </section>
-
-  <section class="card">
-    <h2>Person-wise ledger</h2>
-    <div class="filters" style="margin-bottom:8px">
-      <div><label for="ledgerPerson">Person</label><select id="ledgerPerson"></select></div>
-    </div>
-    <div class="table-wrap" id="ledger"></div>
-  </section>
-
-  <section class="card" id="checks">
-    <h2>Entries to check</h2>
-    <p class="hint">Row numbers are rows in the "Form Responses 1" tab.</p>
-    <div class="table-wrap" id="checkList"></div>
-  </section>
-
-  <section class="card">
-    <h2>All entries</h2>
-    <div class="filters" style="margin-bottom:10px">
-      <div><label for="search">Search</label><input id="search" type="search" placeholder="Paid to, purpose, project…"></div>
-      <div><button id="csvBtn" class="secondary" type="button">Download CSV</button></div>
-    </div>
-    <div class="table-wrap" id="allRows"></div>
-    <p class="hint" id="allNote"></p>
-  </section>
+  <p class="print-only" id="printHeading"></p>
+  <div id="output"></div>
 </main>
 
 <script src="config.js"></script>
 <script src="api.js"></script>
-<script>
-(function () {
-  var $ = function (id) { return document.getElementById(id); };
-  var M = API.money, E = API.esc;
-  var rows = [], typeCount = {}, view = [];
-  document.title = API.cfg.TITLE + ' · Reports';
-  $('title').textContent = API.cfg.TITLE;
-
-  /* ---------- login ---------- */
-  $('loginForm').addEventListener('submit', function (ev) {
-    ev.preventDefault();
-    var btn = ev.target.querySelector('button'); btn.disabled = true;
-    API.login($('pw').value).then(start).catch(function (e) {
-      $('loginMsg').textContent = e.message; $('loginMsg').className = 'msg show err';
-    }).finally(function () { btn.disabled = false; });
-  });
-  $('logoutBtn').addEventListener('click', API.logout);
-  $('refreshBtn').addEventListener('click', load);
-
-  function start() {
-    $('loginView').classList.add('hidden');
-    $('appView').classList.remove('hidden');
-    $('logoutBtn').classList.remove('hidden');
-    $('refreshBtn').classList.remove('hidden');
-    load();
-  }
-
-  function load() {
-    $('updated').textContent = 'Loading data from the Google Sheet…';
-    API.call('report').then(function (res) {
-      rows = res.rows;
-      typeCount = {};
-      rows.forEach(function (r) { typeCount[r.type] = (typeCount[r.type] || 0) + 1; });
-      setOptions($('fProject'), uniq(rows.map(f('project'))), 'All projects');
-      setOptions($('fPerson'), uniq(rows.map(f('person'))), 'All people');
-      setOptions($('fType'), uniq(rows.map(f('type'))), 'All types');
-      setOptions($('ledgerPerson'), uniq(rows.map(f('person'))), null);
-      $('updated').innerHTML = E(rows.length + ' form responses, loaded ' + new Date(res.generatedAt).toLocaleString()) +
-        ' · <a href="' + E(res.sheetUrl) + '" target="_blank" rel="noopener">Open the Google Sheet</a>';
-      render();
-    }).catch(function (e) {
-      $('updated').textContent = e.message;
-      if (/password/i.test(e.message)) API.logout();
-    });
-  }
-
-  function f(k) { return function (x) { return x[k]; }; }
-  function uniq(a) { return a.filter(function (v, i) { return v && a.indexOf(v) === i; }).sort(); }
-  function setOptions(sel, items, allLabel) {
-    var cur = sel.value;
-    sel.innerHTML = (allLabel ? '<option value="">' + allLabel + '</option>' : '') +
-      items.map(function (v) { return '<option>' + E(v) + '</option>'; }).join('');
-    if (items.indexOf(cur) !== -1) sel.value = cur;
-  }
-  ['fFrom', 'fTo', 'fProject', 'fPerson', 'fType', 'ledgerPerson'].forEach(function (id) {
-    $(id).addEventListener('change', render);
-  });
-  $('search').addEventListener('input', function () { renderAll(); });
-  $('clearBtn').addEventListener('click', function () {
-    ['fFrom', 'fTo', 'fProject', 'fPerson', 'fType'].forEach(function (id) { $(id).value = ''; });
-    render();
-  });
-
-  /* ---------- data checks ---------- */
-  function problems(r) {
-    var p = [], isCreditType = /credit/i.test(r.type);
-    if (r.expense < 0) p.push('Negative expense amount');
-    if (Math.abs(r.expense * 100 - Math.round(r.expense * 100)) > 1e-6) p.push('Expense has many decimals (cells may have been dragged)');
-    if (r.credit > 0 && r.expense > 0) p.push('Both credit and expense filled');
-    if (!r.credit && !r.expense) p.push('No amount');
-    if (isCreditType && !r.credit) p.push('Credit type but no credit amount');
-    if (!isCreditType && r.credit > 0) p.push('Credit amount on a non-credit type');
-    if (typeCount[r.type] < 3) p.push('Unusual type: "' + r.type + '"');
-    if (r.mode === '(blank)') p.push('No payment mode');
-    return p;
-  }
-
-  /* ---------- rendering ---------- */
-  function sum(a, k) { return a.reduce(function (s, x) { return s + (x[k] || 0); }, 0); }
-  function groupSum(a, key) {
-    var m = {};
-    a.forEach(function (x) { if (x.expense) m[x[key]] = (m[x[key]] || 0) + x.expense; });
-    return Object.keys(m).map(function (k) { return { name: k, value: m[k] }; })
-      .sort(function (a, b) { return b.value - a.value; });
-  }
-
-  function render() {
-    if (!rows.length && !$('updated').textContent) return;
-    var from = $('fFrom').value, to = $('fTo').value, proj = $('fProject').value,
-        person = $('fPerson').value, type = $('fType').value;
-    var inRange = function (x) { return (!from || x.date >= from) && (!to || x.date <= to); };
-    view = rows.filter(function (x) {
-      return inRange(x) && (!proj || x.project === proj) && (!person || x.person === person) && (!type || x.type === type);
-    });
-
-    // balances: cumulative to the To date, all projects
-    var people = uniq(rows.map(f('person'))).filter(function (n) { return !person || n === person; });
-    var bal = people.map(function (n) {
-      var mine = rows.filter(function (x) { return x.person === n && (!to || x.date <= to); });
-      var c = sum(mine, 'credit'), s = sum(mine, 'expense');
-      return { name: n, credit: c, spent: s, balance: c - s };
-    }).sort(function (a, b) { return b.balance - a.balance; });
-
-    $('tCredit').textContent = M(sum(view, 'credit'));
-    $('tSpent').textContent = M(sum(view, 'expense'));
-    $('tBalance').textContent = M(bal.reduce(function (s, b) { return s + b.balance; }, 0));
-    $('tCount').textContent = view.length.toLocaleString();
-
-    $('balances').innerHTML = '<table><thead><tr><th>Person</th><th class="num">Credit received</th>' +
-      '<th class="num">Spent</th><th class="num">Balance left</th></tr></thead><tbody>' +
-      bal.map(function (b) {
-        return '<tr><td>' + E(b.name) + '</td><td class="num">' + M(b.credit) + '</td><td class="num">' + M(b.spent) +
-          '</td><td class="num' + (b.balance < 0 ? ' neg' : '') + '"><strong>' + M(b.balance) + '</strong>' +
-          (b.balance < 0 ? ' <span class="muted">(spent more than received)</span>' : '') + '</td></tr>';
-      }).join('') + '</tbody></table>';
-
-    bars($('byProject'), groupSum(view, 'project'));
-    bars($('byType'), groupSum(view, 'type'));
-    var months = groupSum(view.map(function (x) { return Object.assign({}, x, { month: x.date.slice(0, 7) }); }), 'month')
-      .sort(function (a, b) { return a.name < b.name ? -1 : 1; })
-      .map(function (m) {
-        var d = new Date(m.name + '-01T00:00:00');
-        return { name: d.toLocaleDateString(API.cfg.LOCALE, { month: 'short', year: 'numeric' }), value: m.value };
-      });
-    bars($('byMonth'), months, true);
-    matrix();
-    ledger(inRange);
-    checks();
-    renderAll();
-  }
-
-  function bars(el, list, keepOrder) {
-    if (!list.length) { el.innerHTML = '<div class="empty">No expenses in this selection.</div>'; return; }
-    var max = Math.max.apply(null, list.map(f('value'))) || 1;
-    var total = list.reduce(function (s, r) { return s + r.value; }, 0);
-    el.innerHTML = list.map(function (r) {
-      return '<div class="bar-row" title="' + E(r.name) + ': ' + M(r.value) + ' (' + Math.round(r.value / total * 100) + '% of total)">' +
-        '<span class="name">' + E(r.name) + '</span>' +
-        '<span class="bar-track"><span class="bar-fill" style="display:block;width:' + Math.max(0, r.value / max * 100) + '%"></span></span>' +
-        '<span class="val">' + M(r.value) + '</span></div>';
-    }).join('');
-  }
-
-  function matrix() {
-    var projects = groupSum(view, 'project').map(f('name'));
-    var types = groupSum(view, 'type').map(f('name'));
-    if (!projects.length) { $('projectMatrix').innerHTML = '<div class="empty">No expenses in this selection.</div>'; return; }
-    var cell = function (p, t) {
-      return view.reduce(function (s, x) { return s + (x.project === p && (!t || x.type === t) ? x.expense : 0); }, 0);
-    };
-    $('projectMatrix').innerHTML = '<table><thead><tr><th>Project</th>' +
-      types.map(function (t) { return '<th class="num">' + E(t) + '</th>'; }).join('') +
-      '<th class="num">Total</th></tr></thead><tbody>' +
-      projects.map(function (p) {
-        return '<tr><td>' + E(p) + '</td>' + types.map(function (t) {
-          var v = cell(p, t); return '<td class="num">' + (v ? M(v) : '-') + '</td>';
-        }).join('') + '<td class="num"><strong>' + M(cell(p)) + '</strong></td></tr>';
-      }).join('') + '</tbody></table>';
-  }
-
-  function fileLinks(x) {
-    return x.files.map(function (u, i) {
-      return ' <a href="' + E(u) + '" target="_blank" rel="noopener">bill' + (x.files.length > 1 ? ' ' + (i + 1) : '') + '</a>';
-    }).join('');
-  }
-
-  function ledger(inRange) {
-    var who = $('ledgerPerson').value;
-    if (!who) { $('ledger').innerHTML = '<div class="empty">Pick a person.</div>'; return; }
-    var mine = rows.filter(function (x) { return x.person === who; })
-      .sort(function (a, b) { return a.time < b.time ? -1 : a.time > b.time ? 1 : 0; });
-    var bal = 0, opening = null, html = [];
-    mine.forEach(function (x) {
-      var before = bal;
-      bal += x.credit - x.expense;
-      if (!inRange(x)) return;
-      if (opening === null) opening = before;
-      html.push('<tr><td>' + E(x.date) + '</td><td>' + E(x.project) + '</td><td>' + E(x.type) + '</td><td>' +
-        E(x.party) + (x.purpose ? ' · ' + E(x.purpose) : '') + fileLinks(x) + '</td><td>' + E(x.mode) +
-        '</td><td class="num">' + (x.credit ? M(x.credit) : '') + '</td><td class="num">' + (x.expense ? M(x.expense) : '') +
-        '</td><td class="num' + (bal < 0 ? ' neg' : '') + '">' + M(bal) + '</td></tr>');
-    });
-    if (!html.length) { $('ledger').innerHTML = '<div class="empty">No entries for ' + E(who) + ' in this period.</div>'; return; }
-    $('ledger').innerHTML = '<table><thead><tr><th>Date</th><th>Project</th><th>Type</th><th>Paid to / for</th><th>Mode</th>' +
-      '<th class="num">Credit</th><th class="num">Expense</th><th class="num">Balance</th></tr></thead><tbody>' +
-      (opening ? '<tr><td></td><td colspan="6"><em>Opening balance</em></td><td class="num">' + M(opening) + '</td></tr>' : '') +
-      html.join('') + '</tbody></table>';
-  }
-
-  function checks() {
-    var bad = view.map(function (x) { return { x: x, p: problems(x) }; }).filter(function (b) { return b.p.length; });
-    $('checkBanner').classList.toggle('hidden', !bad.length);
-    $('checkCount').textContent = bad.length.toLocaleString();
-    if (!bad.length) { $('checkList').innerHTML = '<div class="empty">Nothing to check in this selection.</div>'; return; }
-    $('checkList').innerHTML = '<table><thead><tr><th>Row</th><th>Date</th><th>Person</th><th>Project</th><th>Type</th>' +
-      '<th class="num">Credit</th><th class="num">Expense</th><th>Problem</th></tr></thead><tbody>' +
-      bad.map(function (b) {
-        var x = b.x;
-        return '<tr><td>' + x.row + '</td><td>' + E(x.date) + '</td><td>' + E(x.person) + '</td><td>' + E(x.project) +
-          '</td><td>' + E(x.type) + '</td><td class="num">' + (x.credit ? M(x.credit) : '') + '</td><td class="num">' +
-          (x.expense ? E(x.expense.toLocaleString(API.cfg.LOCALE, { maximumFractionDigits: 4 })) : '') + '</td><td>' +
-          b.p.map(function (t) { return '<span class="flag">' + E(t) + '</span>'; }).join(' ') + '</td></tr>';
-      }).join('') + '</tbody></table>';
-  }
-
-  var searched = [];
-  function renderAll() {
-    var q = $('search').value.trim().toLowerCase();
-    searched = view.filter(function (x) {
-      return !q || [x.party, x.purpose, x.project, x.projectRaw, x.type, x.person].join(' ').toLowerCase().indexOf(q) !== -1;
-    }).sort(function (a, b) { return a.time < b.time ? 1 : -1; });
-    var shown = searched.slice(0, 300);
-    $('allNote').textContent = searched.length > shown.length
-      ? 'Showing the latest 300 of ' + searched.length.toLocaleString() + '. Download CSV for all of them.' : '';
-    $('allRows').innerHTML = shown.length ? '<table><thead><tr><th>Date</th><th>Person</th><th>Project</th><th>Type</th>' +
-      '<th>Paid to / for</th><th>Mode</th><th class="num">Credit</th><th class="num">Expense</th></tr></thead><tbody>' +
-      shown.map(function (x) {
-        return '<tr><td>' + E(x.date) + '</td><td>' + E(x.person) + '</td><td>' + E(x.project) + '</td><td>' + E(x.type) +
-          '</td><td>' + E(x.party) + (x.purpose ? ' · ' + E(x.purpose) : '') + fileLinks(x) + '</td><td>' + E(x.mode) +
-          '</td><td class="num">' + (x.credit ? M(x.credit) : '') + '</td><td class="num">' + (x.expense ? M(x.expense) : '') + '</td></tr>';
-      }).join('') + '</tbody></table>' : '<div class="empty">No entries match.</div>';
-  }
-
-  $('csvBtn').addEventListener('click', function () {
-    var q = function (v) { return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; };
-    var head = ['Row', 'Date & time', 'Person', 'Email', 'Project', 'Project as typed', 'Type', 'Credit', 'Expense', 'Paid to', 'Purpose', 'Mode'];
-    var lines = [head.map(q).join(',')].concat(searched.map(function (x) {
-      return [x.row, x.time, x.person, x.email, x.project, x.projectRaw, x.type, x.credit, x.expense, x.party, x.purpose, x.mode].map(q).join(',');
-    }));
-    var a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob(['\ufeff' + lines.join('\n')], { type: 'text/csv;charset=utf-8' }));
-    a.download = 'expenses.csv'; a.click();
-  });
-
-  if (API.loggedIn()) start();
-})();
-</script>
+<script src="app.js"></script>
 </body>
 </html>
