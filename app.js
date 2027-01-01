@@ -109,7 +109,10 @@
       S.vendors = uniq(S.bank.map(f('vendor')));
       S.projects = uniq(S.lines.map(f('project')).concat(S.rows.map(f('project'))));
       S.sheetUrl = res.sheetUrl;
-      $('updated').innerHTML = E(S.rows.length.toLocaleString() + ' form responses and ' + S.bank.length.toLocaleString() +
+      var warn = !res.scriptVersion ? 'The Apps Script is the old version: replace Code.gs and deploy it as a New version. '
+        : res.bankError ? 'Could not read the Bank data tab: ' + res.bankError + '. ' : '';
+      $('updated').innerHTML = (warn ? '<strong class="neg">' + E(warn) + '</strong>' : '') +
+        E(S.rows.length.toLocaleString() + ' form responses and ' + S.bank.length.toLocaleString() +
         ' bank transactions, loaded ' +
         new Date(res.generatedAt).toLocaleString()) + ' · <a href="' + E(res.sheetUrl) +
         '" target="_blank" rel="noopener">Open the Google Sheet</a>';
